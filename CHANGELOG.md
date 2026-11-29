@@ -1,5 +1,52 @@
 # Changelog
 
+## [0.2.1] - 2026-11-29
+
+### Verified
+
+- Inspected the installed DSH **0.2.2-rc.5** packages under
+  `/opt/homebrew/lib/node_modules/@deepseek-ai/dsh/node_modules/@deepseek-ai/`.
+  `dsh-client-ui-sidebar/lib/client.js` still reads `sidebar.panellist` registrations
+  as `{ options: { id, order, label } }` and subscribes to that slot.
+  `dsh-cordis-client-runner/lib/client.js` still supplies `slots: ctx.get('slots')`;
+  `dsh-client-ui-renderer/lib/client.js` implements `entriesOfSlot(key)` and `subscribe(key, fn)`.
+- The sidebar bundle retains `hHd-Xa_root`, `hHd-Xa_collapsed`, `hHd-Xa_fading`,
+  `hHd-Xa_railIn`, `hHd-Xa_panelList`, `hHd-Xa_panelEntry` and `hHd-Xa_panelRow`.
+  `PanelRow` now wraps its accessible button in a panel-entry div with an optional Unpin button.
+  `FIXED_PANEL_ID` remains `plugins`; `dsh-client-ui-plugin-manager/lib/client.js`
+  still registers that Plugins row. The layout bundle retains `shell.overlay` and
+  `data-sidebar-collapsed`; sidebar wide content carries `data-sidebar-scrollport`.
+- Native `PanelMoreMenu` renders `sidebar.panellist.actions` and owns separate,
+  in-memory pin choices (`src/client/panel-pins.ts`). It overlaps with folding in
+  purpose, but no pin API is exposed by the layout service. Keep its controls and
+  state intact: expanding our fold cannot restore a natively unpinned row.
+
+### Fixed
+
+- Replace the broken panel-list direct-child button selectors with slot-label-based
+  matching of wrapped panel buttons. Hide the entire wrapper so an orphan Unpin
+  control is not left behind. Restore the Plugins chevron to the 30px click zone by
+  clearing that row's now-unused native Unpin padding.
+- Scope folding and click matching to wide scrollport content, excluding fading,
+  settled rail and collapsed drawer states. A timer finding no visible header now
+  leaves fold state alone. CSS-module suffixes and `aria-label` remain a documented
+  fallback because there is no public row DOM/id contract; no new translated-text
+  matching, host pin mutation or More click handler was added.
+
+### Changed
+
+- Version `0.2.1`; engines: Node `>=20`, DSH `>=0.2.2-rc.1 <0.3.0`.
+- Updated both READMEs with the inspected DOM fallback and independent More pin state.
+
+### Validation limits
+
+- `node --check client.js` and `node --check index.js` passed. A DOM-only fixture
+  using the installed class map passed 15 selector/handler checks, including
+  More isolation, hot-zone clicks, attribute cleanup and fade/rail/drawer exclusions.
+- These are installed-build inspection and isolated harness results, not a live DSH
+  smoke test. Headless Chrome crashed before producing fixture results; browser
+  layout, transitions, real slot lifecycle and auto-collapse timing remain unexecuted.
+
 ## [0.2.0] - 2026-11-11
 
 ### Added

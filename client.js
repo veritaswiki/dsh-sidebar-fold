@@ -478,13 +478,21 @@ window.__ModuleLoader__.load({
         .replace(/[\n\r\f]/g, ' ');
     }
 
-    const SIDEBAR_SCOPE = ':not([data-sidebar-collapsed="true"]) [class*="_root"]:not([class*="_collapsed"])';
+    // 0.2.2: the stable scrollport marker exists only for wide content. The
+    // CSS-module substrings are a fallback: no public row DOM/id contract exists.
+    // Exclude the frozen-width fade as well as the settled rail. Native More
+    // owns pinning; only mounted panel rows are folded, never its menu/unpin state.
+    const SIDEBAR_SCOPE = '[class*="_root"]:not([class*="_collapsed"]):not([class*="_fading"]):not([data-sidebar-collapsed="true"] *) [data-sidebar-scrollport]';
+
+    function panelSelector(label) {
+      return `${SIDEBAR_SCOPE} nav[class*="_panelList"] > [class*="_panelEntry"] button[class*="_panelRow"][aria-label="${escapeAttr(label)}"]`;
+    }
 
     /** 折叠规则：只隐藏分组里的入口行；「插件」行与「更多」不受影响；图标轨道不隐藏。 */
     function foldRules(entries) {
       if (entries.length === 0) return '';
       const selectors = entries.map(
-        (entry) => `${SIDEBAR_SCOPE} [class*="_panelList"] > button[aria-label="${escapeAttr(entry.label)}"]`
+        (entry) => `${SIDEBAR_SCOPE} nav[class*="_panelList"] > [class*="_panelEntry"]:has(button[class*="_panelRow"][aria-label="${escapeAttr(entry.label)}"])`
       );
       return selectors.join(',') + '{display:none !important}';
     }
@@ -492,8 +500,11 @@ window.__ModuleLoader__.load({
     /** 行尾箭头：挂在官方「插件」行的右端，方向跟随折叠状态；无可折叠项时不显示。 */
     function chevronRules(label, folded, hasCandidates) {
       if (label === null || !hasCandidates) return '';
-      const selector = `${SIDEBAR_SCOPE} [class*="_panelList"] > button[aria-label="${escapeAttr(label)}"]`;
+      const selector = panelSelector(label);
       return (
+        // The host reserves 38px for Unpin even on Plugins (which cannot unpin).
+        // Put the chevron inside the existing right-edge 30px click zone.
+        `${selector}{padding-right:8px}` +
         `${selector}::after{content:"";flex:none;width:16px;height:16px;margin-left:auto;` +
         `background:currentColor;opacity:.45;` +
         `-webkit-mask:${CHEVRON_MASK} no-repeat center/16px 16px;mask:${CHEVRON_MASK} no-repeat center/16px 16px;` +
@@ -529,7 +540,7 @@ window.__ModuleLoader__.load({
 
       React.useEffect(() => {
         if (officialLabel === null || !hasCandidates) return undefined;
-        const selector = `${SIDEBAR_SCOPE} [class*="_panelList"] > button[aria-label="${escapeAttr(officialLabel)}"]`;
+        const selector = panelSelector(officialLabel);
         const syncAria = () => {
           try {
             const btn = document.querySelector(selector);
@@ -582,17 +593,15 @@ window.__ModuleLoader__.load({
           return undefined;
         }
 
-        const headerSelector = `${SIDEBAR_SCOPE} [class*="_panelList"] > button[aria-label="${escapeAttr(officialLabel)}"]`;
-        const entrySelector = entries
-          .map((entry) => `${SIDEBAR_SCOPE} [class*="_panelList"] > button[aria-label="${escapeAttr(entry.label)}"]`)
-          .join(',');
+        const headerSelector = panelSelector(officialLabel);
+        const entrySelector = entries.map((entry) => panelSelector(entry.label)).join(',');
 
         /** 侧栏容器矩形：用来判断还在不在侧栏里，以及是不是图标轨道。 */
         const sidebarRect = () => {
           try {
             const btn = document.querySelector(headerSelector);
             const root = btn === null || btn === undefined ? null : btn.closest('[class*="_root"]');
-            if (root === null) return null;
+            if (root === null || root.closest('[inert], [data-sidebar-collapsed="true"]')) return null;
             return root.getBoundingClientRect();
           } catch (err) {
             return null;
@@ -610,7 +619,7 @@ window.__ModuleLoader__.load({
             autoCollapseTimer = null;
             const now = sidebarRect();
             // 到点时已在图标轨道就不收（轨道本身没有折叠形态）
-            if (now !== null && now.width > 0 && now.width < RAIL_WIDTH) return;
+            if (now === null || now.width < RAIL_WIDTH) return;
             setFolded(true);
           }, delay);
         };

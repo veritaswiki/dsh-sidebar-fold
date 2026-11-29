@@ -101,10 +101,11 @@ Note: `localStorage` follows the page origin (port); changing ports means a new 
 
 ## Known limitations
 
-- **It depends on the host's sidebar DOM.** Folding locates rows through `[class*="_panelList"] > button[aria-label="…"]`, verified against **DSH 0.2.2-rc.1**; a major host redesign (renaming `_panelList`, changing the row button, or dropping the `_collapsed` / `data-sidebar-collapsed` markers) makes folding stop working.
+- **It depends on the host's sidebar DOM.** Static inspection of the installed **DSH 0.2.2-rc.5** bundle confirmed the wide-content `[data-sidebar-scrollport]` marker and `_root`, `_collapsed`, `_fading`, `_panelList`, `_panelEntry`, `_panelRow` class suffixes. Labels and ordering come from `sidebar.panellist`; CSS-module substring selectors and `aria-label` are the remaining fallback because the host exposes no public row DOM/id contract. Folding hides the whole panel wrapper, including Unpin; changed markup can make folding stop working.
 - **Failure is fail-open, not a crash.** The worst case is that entries stop being hidden (the arrow may disappear too): nothing throws, clicks are not blocked, and no configuration is corrupted. Every read is wrapped in try/catch and falls back to "do not fold".
 - **Presentation layer only.** It does not inject into, rewrite, or proxy any plugin, adds no sidebar entry and opens no menu; the `<style>` block disappears on uninstall and plugin behavior itself is untouched.
 - **No folding in the icon rail.** When the sidebar collapses to an icon rail, folding and click interception are skipped entirely (rows narrower than 80px are ignored); the rail is already compact.
+- **Native More keeps its own pin state.** The fold only affects mounted panel wrappers, leaves More and its menu usable, and never calls the host's pin callbacks. Expanding the fold does not restore an entry unpinned through More; pin it there first. The host's fading, rail and hidden drawer states are skipped. These features overlap in purpose but do not share state.
 - Entries are matched by row title (`aria-label`); two entries with an identical title fold together (rare).
 - The 30px hot zone at the right edge of the Plugins row overlaps the host's own click target and is resolved during the document capture phase; a heavily customized theme may shift it.
 - Order in the settings page follows the sidebar slot `order`.

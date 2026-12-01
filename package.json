@@ -1,8 +1,8 @@
 {
   "name": "dsh-sidebar-fold-native",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
-  "description": "Fold the DSH sidebar plugin entries into the Plugins row: one arrow opens the group, it collapses itself after a configurable idle delay, and a settings page picks which entries join it.",
+  "description": "Fold DSH sidebar plugin entries into the Plugins row: the row arrow folds the group, it collapses itself after an idle delay, after opening an entry, or when the pointer leaves, and a settings page decides per entry whether it joins. Maintenance mode: host fixes only.",
   "license": "MIT",
   "author": {
     "name": "veritaswiki",
@@ -14,6 +14,8 @@
     "dsh",
     "cordis",
     "sidebar",
+    "fold",
+    "collapse",
     "ui"
   ],
   "repository": {
@@ -48,6 +50,7 @@
     "README.md",
     "README.en.md",
     "CHANGELOG.md",
+    "ROADMAP.md",
     "LICENSE"
   ],
   "publishConfig": {

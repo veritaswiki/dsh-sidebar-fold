@@ -33,11 +33,29 @@ window.__ModuleLoader__.load({
       collapseOnPointerLeave: false,
     };
 
+    // ---- 动效语法（CHARTER 第二节，不另发明）----
+    // 进场 110ms（高频直接操纵档），退场 = 进场 × 0.72 = 79ms；
+    // 全部只动 opacity 与 transform，零弹跳，用 transition 以便中途打断。
+    const MOTION_ENTER_MS = 110;
+    const MOTION_EXIT_MS = Math.round(MOTION_ENTER_MS * 0.72);
+    const EASE_ENTER = 'cubic-bezier(0.23,1,0.32,1)';
+    const EASE_EXIT = 'cubic-bezier(0.32,0,0.67,0)';
+    /** 折叠相位挂在 <html> 上：folded / exit / reveal / open，由样式表按相位切换，React 不必重写 <style>。 */
+    const PHASE_ATTR = 'data-sf-phase';
+    const PHASE_FOLDED = 'folded';
+    const PHASE_EXIT = 'exit';
+    const PHASE_REVEAL = 'reveal';
+    const PHASE_OPEN = 'open';
+
     const zh = {
       'settings.label': '左侧插件入口',
-      'settings.lead': '把不常用的插件入口收进「插件」这一行的折叠区：只折叠展示，不改变任何插件本身；展开后按下面的设置自动收回。',
+      'settings.lead': '把不常用的插件入口折叠进「插件」这一行：只折叠展示，不改变任何插件本身；展开后按下面的设置自动收回。',
       'settings.fold.title': '折叠插件入口',
-      'settings.fold.desc': '折叠后侧栏只留「插件」「更多」两行；点「插件」行最右侧的箭头也能直接折叠或展开。',
+      'settings.fold.desc.none':
+        '点「插件」行最右侧的箭头折叠或展开分组；折叠后侧栏只留「插件」「更多」两行。',
+      'settings.fold.desc.kept':
+        '点「插件」行最右侧的箭头折叠或展开分组；折叠后侧栏只留「插件」「更多」，以及移出分组的 {n} 个入口。',
+      'settings.fold.empty': '侧栏里还没有其他插件入口，当前没有可折叠的分组；等插件入口出现后，这里才是折叠开关。',
       'settings.group.title': '收进分组的入口',
       'settings.group.hint': '关掉某一项后，它始终单独显示在侧栏，不参与折叠。',
       'settings.group.all': '全部收进',
@@ -54,8 +72,9 @@ window.__ModuleLoader__.load({
       'settings.behavior.leave': '鼠标移出侧栏时收回',
       'settings.behavior.leave.desc': '指针离开侧栏区域就收起；容易误收，默认关闭。',
       'settings.behavior.reset': '恢复默认',
-      'settings.behavior.reset.desc': '把折叠行为与「收进分组的入口」一起复位到默认值。',
-      'settings.note': '侧栏收成图标轨道时不做折叠，图标本身就是紧凑形态。',
+      'settings.behavior.reset.confirm': '再点一次确认恢复',
+      'settings.behavior.reset.desc': '把折叠行为、折叠状态和「收进分组的入口」一起复位到默认值；点两次才生效，中途不动就自动取消。',
+      'settings.note': '侧栏折叠成图标轨道时不做折叠：图标本身就是紧凑形态。',
     };
 
     const en = {
@@ -63,8 +82,12 @@ window.__ModuleLoader__.load({
       'settings.lead':
         'Keep rarely used plugin entries inside the fold on the Plugins row — presentation only, no plugin changes; an opened group collapses itself again as configured below.',
       'settings.fold.title': 'Fold plugin entries',
-      'settings.fold.desc':
-        'Folded leaves Plugins and More in the sidebar; the arrow at the right edge of the Plugins row folds it too.',
+      'settings.fold.desc.none':
+        'Click the arrow at the right edge of the Plugins row to fold or unfold the group; folded leaves Plugins and More in the sidebar.',
+      'settings.fold.desc.kept':
+        'Click the arrow at the right edge of the Plugins row to fold or unfold the group; folded leaves Plugins, More and the {n} entries kept out of the group.',
+      'settings.fold.empty':
+        'No other plugin entry in the sidebar yet, so there is no group to fold; the switch appears once entries show up.',
       'settings.group.title': 'Entries in the group',
       'settings.group.hint': 'Switch an entry off to keep it in the sidebar on its own, never folded.',
       'settings.group.all': 'Group all',
@@ -81,8 +104,10 @@ window.__ModuleLoader__.load({
       'settings.behavior.leave': 'Collapse when the pointer leaves the sidebar',
       'settings.behavior.leave.desc': 'Folds as soon as the pointer leaves the sidebar area; may fold too eagerly, off by default.',
       'settings.behavior.reset': 'Restore defaults',
-      'settings.behavior.reset.desc': 'Resets the fold behaviour and the entry list to their defaults.',
-      'settings.note': 'Folding is skipped while the sidebar is a collapsed icon rail.',
+      'settings.behavior.reset.confirm': 'Click again to restore',
+      'settings.behavior.reset.desc':
+        'Resets the fold behaviour, the fold state and the entry list to their defaults; it takes two clicks and cancels itself if you stop.',
+      'settings.note': 'Folding is skipped while the sidebar is a folded icon rail: the rail is already compact.',
     };
 
     // 行尾箭头：16px 的 chevron，用 mask 上色，跟随行本身的文字色。
@@ -111,23 +136,31 @@ window.__ModuleLoader__.load({
   cursor:pointer;border-radius:4px;
 }
 .sf-link:hover{color:var(--dsw-alias-label-primary)}
+.sf-link[data-armed="true"]{color:var(--dsw-alias-label-primary);font-weight:500}
 .sf-link:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);outline-offset:2px}
 .sf-switch{
   box-sizing:border-box;position:relative;flex:0 0 auto;
   width:36px;height:20px;padding:2px;border:0;border-radius:999px;
   background:var(--dsw-alias-border-l3,var(--dsw-alias-border-l2));
   cursor:pointer;-webkit-appearance:none;appearance:none;
-  transition:background-color .12s ease;
 }
-.sf-switch[aria-checked="true"]{background:var(--dsw-alias-brand-primary)}
+/* 开关底色用一层 ::before 的 opacity 翻牌，避免动 background-color */
+.sf-switch::before{
+  content:"";position:absolute;inset:0;border-radius:999px;pointer-events:none;
+  background:var(--dsw-alias-brand-primary);opacity:0;
+  transition:opacity ${MOTION_ENTER_MS}ms ${EASE_ENTER};
+}
+.sf-switch[aria-checked="true"]::before{opacity:1}
 .sf-switch:focus-visible{
   outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color);
   outline-offset:2px;
 }
+.sf-switch:active::before{opacity:.85}
+.sf-switch[aria-checked="true"]:active::before{opacity:1}
 .sf-thumb{
-  display:block;width:16px;height:16px;border-radius:50%;
+  position:relative;display:block;width:16px;height:16px;border-radius:50%;
   background:var(--dsw-alias-label-primary-foreground,transparent);
-  transition:transform .12s ease;
+  transition:transform ${MOTION_ENTER_MS}ms ${EASE_ENTER};
 }
 .sf-switch[aria-checked="true"] .sf-thumb{transform:translateX(16px)}
 .sf-inline{display:flex;align-items:center;gap:6px;flex:none}
@@ -142,6 +175,10 @@ window.__ModuleLoader__.load({
 .sf-unit{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
 .sf-empty{padding:16px 0;font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary)}
 .sf-note{margin:0;font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+/* 减少动态：开关的位移与翻牌归零，但开/关两态仍然一眼可辨（滑块在左/右、底色亮/暗）。 */
+@media (prefers-reduced-motion: reduce){
+  .sf-switch::before,.sf-thumb{transition:none}
+}
 `;
 
     // ---------------------------------------------------------------- 状态 ----
@@ -160,6 +197,117 @@ window.__ModuleLoader__.load({
         /* ignore */
       }
       autoCollapseTimer = null;
+    }
+
+    // ------------------------------------------------------------ 折叠相位 ----
+    // 一次折叠 = 两个相位切换：folded → exit（淡出 79ms）→ folded（收回占位）；
+    // 一次展开 = folded → reveal（落在起点）→ open（淡入 110ms）。
+    // 相位写在 <html> 上，样式表按相位取规则，所以「展开中再点」只是再切一次相位，
+    // CSS transition 会从当前计算值接着走，不需要等上一次结束。
+    let phaseTimer = null;
+    let phaseFrame = null;
+    /** 最近一次渲染出的入口选择器：展开时用它做一次样式冲洗，保证起点已生效。 */
+    let phaseSelector = '';
+
+    function prefersReducedMotion() {
+      try {
+        return window.matchMedia('(prefers-reduced-motion: reduce)').matches === true;
+      } catch (err) {
+        return false;
+      }
+    }
+
+    function clearPhaseAnimation() {
+      if (phaseTimer !== null) {
+        try {
+          window.clearTimeout(phaseTimer);
+        } catch (err) {
+          /* ignore */
+        }
+        phaseTimer = null;
+      }
+      if (phaseFrame !== null) {
+        try {
+          window.cancelAnimationFrame(phaseFrame);
+        } catch (err) {
+          /* ignore */
+        }
+        phaseFrame = null;
+      }
+    }
+
+    function currentPhase() {
+      try {
+        return document.documentElement.getAttribute(PHASE_ATTR) || '';
+      } catch (err) {
+        return '';
+      }
+    }
+
+    function setPhase(next) {
+      try {
+        document.documentElement.setAttribute(PHASE_ATTR, next);
+      } catch (err) {
+        /* ignore */
+      }
+    }
+
+    /** 读一次布局，让 reveal 起点在下一帧之前生效；否则起点和终点同帧，过渡不会播放。 */
+    function flushLayout() {
+      try {
+        void document.documentElement.offsetHeight;
+      } catch (err) {
+        /* ignore */
+      }
+    }
+
+    /**
+     * 把折叠视觉推到目标状态。可重入：任何时刻再调一次都会接管上一次。
+     * reduced-motion 下时长归零（退场计时器直接 0ms），状态照样切换得出来。
+     */
+    function animateFold(folded) {
+      clearPhaseAnimation();
+      const phase = currentPhase();
+      if (folded) {
+        if (phase === PHASE_FOLDED) return;
+        setPhase(PHASE_EXIT);
+        const exitMs = prefersReducedMotion() ? 0 : MOTION_EXIT_MS;
+        phaseTimer = window.setTimeout(() => {
+          phaseTimer = null;
+          setPhase(PHASE_FOLDED);
+        }, exitMs);
+        return;
+      }
+      if (phase === PHASE_OPEN) return;
+      if (phase === PHASE_FOLDED || phase === '') {
+        // 从 display:none 出来：先落起点（opacity:0），再在下一帧进 open 才有 0→1
+        setPhase(PHASE_REVEAL);
+        if (phaseSelector !== '') {
+          try {
+            const first = document.querySelector(phaseSelector);
+            if (first !== null) first.getBoundingClientRect();
+          } catch (err) {
+            /* ignore */
+          }
+        }
+        flushLayout();
+        phaseFrame = window.requestAnimationFrame(() => {
+          phaseFrame = null;
+          setPhase(PHASE_OPEN);
+        });
+        return;
+      }
+      // 正在 exit 途中又点开：直接接到 open，从当前透明度继续，不重置、不闪
+      setPhase(PHASE_OPEN);
+    }
+
+    /** 首帧相位：模块加载时先落一次，避免样式表到位后先闪一下展开态。 */
+    function applyInitialPhase() {
+      try {
+        if (currentPhase() === '') setPhase(readFolded() ? PHASE_FOLDED : PHASE_OPEN);
+      } catch (err) {
+        /* ignore */
+      }
     }
 
     /** 把任意来源（Host Config / localStorage / 设置页输入）的折叠行为归一化到合法范围。 */
@@ -488,17 +636,40 @@ window.__ModuleLoader__.load({
       return `${SIDEBAR_SCOPE} nav[class*="_panelList"] > [class*="_panelEntry"] button[class*="_panelRow"][aria-label="${escapeAttr(label)}"]`;
     }
 
-    /** 折叠规则：只隐藏分组里的入口行；「插件」行与「更多」不受影响；图标轨道不隐藏。 */
-    function foldRules(entries) {
-      if (entries.length === 0) return '';
-      const selectors = entries.map(
-        (entry) => `${SIDEBAR_SCOPE} nav[class*="_panelList"] > [class*="_panelEntry"]:has(button[class*="_panelRow"][aria-label="${escapeAttr(entry.label)}"])`
-      );
-      return selectors.join(',') + '{display:none !important}';
+    /** 分组里每个入口的外层 wrapper 选择器：隐藏整行，连取消固定按钮一起收起。 */
+    function entryWrapperSelector(entries) {
+      return entries
+        .map(
+          (entry) =>
+            `${SIDEBAR_SCOPE} nav[class*="_panelList"] > [class*="_panelEntry"]:has(button[class*="_panelRow"][aria-label="${escapeAttr(entry.label)}"])`
+        )
+        .join(',');
     }
 
-    /** 行尾箭头：挂在官方「插件」行的右端，方向跟随折叠状态；无可折叠项时不显示。 */
-    function chevronRules(label, folded, hasCandidates) {
+    /**
+     * 折叠规则：只隐藏分组里的入口行；「插件」行与「更多」不受影响；图标轨道不在作用域内。
+     * 折叠/展开按 html[data-sf-phase] 取规则——只动 opacity 与 transform，
+     * display 只在完全淡出后切换，所以过程中没有重排、也没有「先消失再跳」的闪烁。
+     */
+    function entryRules(entries) {
+      if (entries.length === 0) return '';
+      const sel = entryWrapperSelector(entries);
+      return (
+        `${sel}{opacity:1;transform:none;` +
+        `transition:opacity ${MOTION_ENTER_MS}ms ${EASE_ENTER},transform ${MOTION_ENTER_MS}ms ${EASE_ENTER}}` +
+        // 展开起点：停一帧在 opacity:0，再交给 open 才有 0→1
+        `html[${PHASE_ATTR}="${PHASE_REVEAL}"] ${sel}{opacity:0;transform:translateY(-4px);transition:none;pointer-events:none}` +
+        // 折叠：79ms 淡出，同时朝「插件」行方向移动 4px，解释「收进这一行」的因果
+        `html[${PHASE_ATTR}="${PHASE_EXIT}"] ${sel}{opacity:0;transform:translateY(-4px);pointer-events:none;` +
+        `transition:opacity ${MOTION_EXIT_MS}ms ${EASE_EXIT},transform ${MOTION_EXIT_MS}ms ${EASE_EXIT}}` +
+        // 淡出结束才收回占位：只有一次、且此时已看不见内容
+        `html[${PHASE_ATTR}="${PHASE_FOLDED}"] ${sel}{display:none !important}` +
+        `@media (prefers-reduced-motion: reduce){${sel}{transition:none !important}}`
+      );
+    }
+
+    /** 行尾箭头：挂在官方「插件」行的右端，方向跟随折叠相位；无可折叠项时不显示。 */
+    function chevronRules(label, hasCandidates) {
       if (label === null || !hasCandidates) return '';
       const selector = panelSelector(label);
       return (
@@ -508,10 +679,15 @@ window.__ModuleLoader__.load({
         `${selector}::after{content:"";flex:none;width:16px;height:16px;margin-left:auto;` +
         `background:currentColor;opacity:.45;` +
         `-webkit-mask:${CHEVRON_MASK} no-repeat center/16px 16px;mask:${CHEVRON_MASK} no-repeat center/16px 16px;` +
-        `transition:transform .12s ease;` +
-        (folded ? 'transform:rotate(-90deg);' : '') +
+        `transition:transform ${MOTION_ENTER_MS}ms ${EASE_ENTER},opacity ${MOTION_ENTER_MS}ms ${EASE_ENTER};` +
         `}` +
-        `${selector}:hover::after{opacity:.8}`
+        // 方向与分组同一时刻、同一曲线：折叠从 exit 起就转，展开在 reveal 时转回
+        `html[${PHASE_ATTR}="${PHASE_EXIT}"] ${selector}::after,` +
+        `html[${PHASE_ATTR}="${PHASE_FOLDED}"] ${selector}::after{transform:rotate(-90deg);` +
+        `transition-duration:${MOTION_EXIT_MS}ms;transition-timing-function:${EASE_EXIT}}` +
+        `${selector}:hover::after{opacity:.8}` +
+        `${selector}:active::after{opacity:1}` +
+        `@media (prefers-reduced-motion: reduce){${selector}::after{transition:none}}`
       );
     }
 
@@ -534,25 +710,47 @@ window.__ModuleLoader__.load({
       const official = rows.find((row) => row.id === OFFICIAL_PANEL);
       const officialLabel = official === undefined ? null : official.label;
       const hasCandidates = candidates.length > 0;
-      const rules =
-        (state.folded ? foldRules(entries) : '') +
-        chevronRules(officialLabel, state.folded, hasCandidates);
+      const rules = entryRules(entries) + chevronRules(officialLabel, hasCandidates);
+      const headerSelector = officialLabel === null ? '' : panelSelector(officialLabel);
+      const entryKey = entries.map((entry) => entry.label).join('|');
+      const useLayout = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect;
 
+      // 折叠动效：状态一变就把相位推到目标（可重入，展开中再点会在当前值上接着走）。
       React.useEffect(() => {
-        if (officialLabel === null || !hasCandidates) return undefined;
-        const selector = panelSelector(officialLabel);
-        const syncAria = () => {
+        phaseSelector = entryKey === '' ? '' : entryWrapperSelector(entries);
+        animateFold(state.folded);
+      }, [state.folded, entryKey]);
+
+      // 「插件」行标记：说明这一行被本插件接管，便于排查；箭头方向由相位决定，不依赖这行是否查到。
+      useLayout(() => {
+        if (headerSelector === '') return undefined;
+        try {
+          const btn = document.querySelector(headerSelector);
+          if (btn !== null) btn.setAttribute('data-sf-header', 'true');
+        } catch (err) {
+          /* ignore */
+        }
+        return undefined;
+      }, [headerSelector]);
+
+      // 卸载时把宿主行上的标记全部摘掉，不留痕。
+      React.useEffect(() => {
+        if (headerSelector === '') return undefined;
+        return () => {
           try {
-            const btn = document.querySelector(selector);
-            if (btn) {
-              btn.setAttribute('data-sf-header', 'true');
-              btn.setAttribute('data-sf-folded', state.folded ? 'true' : 'false');
+            const btn = document.querySelector(headerSelector);
+            if (btn !== null) {
+              btn.removeAttribute('data-sf-header');
             }
           } catch (err) {
             /* ignore */
           }
         };
-        syncAria();
+      }, [headerSelector]);
+
+      React.useEffect(() => {
+        if (headerSelector === '' || !hasCandidates) return undefined;
+        const selector = headerSelector;
         const onCapture = (event) => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           const target = event.target;
@@ -570,17 +768,8 @@ window.__ModuleLoader__.load({
         document.addEventListener('click', onCapture, true);
         return () => {
           document.removeEventListener('click', onCapture, true);
-          try {
-            const btn = document.querySelector(selector);
-            if (btn) {
-              btn.removeAttribute('data-sf-header');
-              btn.removeAttribute('data-sf-folded');
-            }
-          } catch (err) {
-            /* ignore */
-          }
         };
-      }, [officialLabel, hasCandidates, state.folded]);
+      }, [headerSelector, hasCandidates]);
 
       // ---- 自动收回 ----
       // 只在「已展开」时排计时器；指针移动 / 键盘操作重置，点分组入口或指针离开侧栏立即收回。
@@ -588,12 +777,11 @@ window.__ModuleLoader__.load({
       React.useEffect(() => {
         const behavior = state.behavior;
         const delay = behavior.autoCollapseDelayMs;
-        if (state.folded || !behavior.autoCollapse || !(delay > 0) || officialLabel === null) {
+        if (state.folded || !behavior.autoCollapse || !(delay > 0) || headerSelector === '') {
           clearAutoCollapseTimer();
           return undefined;
         }
 
-        const headerSelector = panelSelector(officialLabel);
         const entrySelector = entries.map((entry) => panelSelector(entry.label)).join(',');
 
         /** 侧栏容器矩形：用来判断还在不在侧栏里，以及是不是图标轨道。 */
@@ -704,8 +892,8 @@ window.__ModuleLoader__.load({
         state.behavior.autoCollapseDelayMs,
         state.behavior.collapseOnEntryClick,
         state.behavior.collapseOnPointerLeave,
-        officialLabel,
-        entries.map((entry) => entry.label).join('|'),
+        headerSelector,
+        entryKey,
       ]);
 
       return h(StyleTag, { rules });
@@ -831,6 +1019,27 @@ window.__ModuleLoader__.load({
         setExcluded(state.excluded.concat([id]));
       };
 
+      // 「恢复默认」会一次性改掉三样东西：点两次才生效，中途不再点就自动取消。
+      const [resetArmed, setResetArmed] = React.useState(false);
+      React.useEffect(() => {
+        if (!resetArmed) return undefined;
+        const timer = window.setTimeout(() => setResetArmed(false), 3000);
+        return () => window.clearTimeout(timer);
+      }, [resetArmed]);
+      const onResetClick = () => {
+        if (!resetArmed) {
+          setResetArmed(true);
+          return;
+        }
+        setResetArmed(false);
+        resetToDefaults();
+      };
+
+      // 折叠后的侧栏究竟剩几行，由「移出分组的入口」决定——这里按实际数量写清楚，不让用户自己推。
+      const keptCount = candidates.length - groupedEntries(candidates, state.excluded).length;
+      const foldDesc =
+        keptCount > 0 ? t('settings.fold.desc.kept').replace('{n}', String(keptCount)) : t('settings.fold.desc.none');
+
       return h(
         'div',
         { className: 'sf-page' },
@@ -838,21 +1047,23 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { className: 'sf-sect' },
-          h(
-            'div',
-            { className: 'sf-row' },
-            h(
-              'div',
-              { className: 'sf-row-main' },
-              h('div', { className: 'sf-row-title' }, t('settings.fold.title')),
-              h('div', { className: 'sf-row-desc' }, t('settings.fold.desc'))
-            ),
-            h(Switch, {
-              checked: state.folded,
-              label: t('settings.fold.title'),
-              onChange: () => setFolded(!state.folded),
-            })
-          )
+          candidates.length === 0
+            ? h('div', { className: 'sf-empty' }, t('settings.fold.empty'))
+            : h(
+                'div',
+                { className: 'sf-row' },
+                h(
+                  'div',
+                  { className: 'sf-row-main' },
+                  h('div', { className: 'sf-row-title' }, t('settings.fold.title')),
+                  h('div', { className: 'sf-row-desc' }, foldDesc)
+                ),
+                h(Switch, {
+                  checked: state.folded,
+                  label: t('settings.fold.title'),
+                  onChange: () => setFolded(!state.folded),
+                })
+              )
         ),
         h(
           'div',
@@ -935,8 +1146,13 @@ window.__ModuleLoader__.load({
             ),
             h(
               'button',
-              { type: 'button', className: 'sf-link', onClick: resetToDefaults },
-              t('settings.behavior.reset')
+              {
+                type: 'button',
+                className: 'sf-link',
+                'data-armed': resetArmed ? 'true' : 'false',
+                onClick: onResetClick,
+              },
+              resetArmed ? t('settings.behavior.reset.confirm') : t('settings.behavior.reset')
             )
           )
         ),
@@ -1004,6 +1220,20 @@ window.__ModuleLoader__.load({
         ctx.effect(() => bindHostForm(ctx), 'sidebar-fold: host config form');
         // 插件被卸载时兜底清掉自动收回计时器（组件 effect 的 cleanup 之外再保一层）
         ctx.effect(() => () => clearAutoCollapseTimer(), 'sidebar-fold: auto-collapse timer');
+        // 首帧先落一次折叠相位（样式表到位前就定好，避免先闪一下展开态）；
+        // 卸载时把相位标记与动画计时器一起摘掉。
+        applyInitialPhase();
+        ctx.effect(
+          () => () => {
+            clearPhaseAnimation();
+            try {
+              document.documentElement.removeAttribute(PHASE_ATTR);
+            } catch (err) {
+              /* ignore */
+            }
+          },
+          'sidebar-fold: fold phase'
+        );
 
         const t = ctx.locale.bind(NS);
 
